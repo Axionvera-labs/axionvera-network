@@ -182,10 +182,14 @@ impl VaultContract {
     /// # Returns
     /// * `Ok(claimed)` - The amount claimed (0 if nothing to claim).
     /// * `Err(VaultError::NotInitialized)` if the vault is not initialized.
+    /// * `Err(VaultError::InvalidRewardState)` if stored claimable reward state is negative.
     pub fn claim_rewards(env: Env, user: Address) -> Result<i128, VaultError> {
         Self::require_initialized(&env)?;
         user.require_auth();
         let claimable = Self::claimable_reward(&env, &user);
+        if claimable < 0 {
+            return Err(VaultError::InvalidRewardState);
+        }
         if claimable == 0 {
             return Ok(0);
         }
@@ -205,10 +209,18 @@ impl VaultContract {
     /// # Arguments
     /// * `env` - The environment.
     /// * `user` - The address receiving the claimable reward.
-    /// * `amount` - The amount to set as claimable.
+    /// * `amount` - The non-negative amount (`>= 0`) to set as claimable (`0` clears the entry).
+    ///
+    /// # Returns
+    /// * `Ok(())` on success.
+    /// * `Err(VaultError::NotInitialized)` if the vault is not initialized.
+    /// * `Err(VaultError::InvalidAmount)` if `amount < 0`.
     pub fn set_claimable_reward(env: Env, user: Address, amount: i128) -> Result<(), VaultError> {
-        Self::require_admin_auth(&env)?;
         Self::require_initialized(&env)?;
+        Self::require_admin_auth(&env)?;
+        if amount < 0 {
+            return Err(VaultError::InvalidAmount);
+        }
         env.storage()
             .persistent()
             .set(&DataKey::ClaimableReward(user), &amount);
@@ -222,10 +234,18 @@ impl VaultContract {
     ///
     /// # Arguments
     /// * `env` - The environment.
-    /// * `amount` - The new reward balance amount.
+    /// * `amount` - The non-negative reward balance amount (`>= 0`).
+    ///
+    /// # Returns
+    /// * `Ok(())` on success.
+    /// * `Err(VaultError::NotInitialized)` if the vault is not initialized.
+    /// * `Err(VaultError::InvalidAmount)` if `amount < 0`.
     pub fn set_reward_balance(env: Env, amount: i128) -> Result<(), VaultError> {
-        Self::require_admin_auth(&env)?;
         Self::require_initialized(&env)?;
+        Self::require_admin_auth(&env)?;
+        if amount < 0 {
+            return Err(VaultError::InvalidAmount);
+        }
         env.storage()
             .instance()
             .set(&DataKey::RewardBalance, &amount);
