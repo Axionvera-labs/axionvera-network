@@ -26,6 +26,7 @@ pub enum VaultError {
 }
 
 #[contracttype]
+#[derive(Clone)]
 enum DataKey {
     Initialized,
     Admin,
@@ -81,6 +82,7 @@ impl VaultContract {
         env.storage()
             .instance()
             .set(&DataKey::RewardBalance, &0_i128);
+        Self::extend_instance_ttl(&env);
         env.events()
             .publish((TOPIC_VAULT, TOPIC_INIT), admin.clone());
         Ok(())
@@ -114,9 +116,9 @@ impl VaultContract {
             .checked_add(amount)
             .ok_or(VaultError::InvalidAmount)?;
         let new_total = total.checked_add(amount).ok_or(VaultError::InvalidAmount)?;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Balance(from.clone()), &new_balance);
+        let balance_key = DataKey::Balance(from.clone());
+        env.storage().persistent().set(&balance_key, &new_balance);
+        Self::extend_persistent_ttl(&env, &balance_key);
         env.storage()
             .instance()
             .set(&DataKey::TotalDeposits, &new_total);
@@ -158,9 +160,9 @@ impl VaultContract {
         let new_total = Self::total(&env)
             .checked_sub(amount)
             .ok_or(VaultError::InvalidAmount)?;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Balance(to.clone()), &new_balance);
+        let balance_key = DataKey::Balance(to.clone());
+        env.storage().persistent().set(&balance_key, &new_balance);
+        Self::extend_persistent_ttl(&env, &balance_key);
         env.storage()
             .instance()
             .set(&DataKey::TotalDeposits, &new_total);
@@ -193,9 +195,9 @@ impl VaultContract {
         if claimable == 0 {
             return Ok(0);
         }
-        env.storage()
-            .persistent()
-            .set(&DataKey::ClaimableReward(user.clone()), &0_i128);
+        let claimable_key = DataKey::ClaimableReward(user.clone());
+        env.storage().persistent().set(&claimable_key, &0_i128);
+        Self::extend_persistent_ttl(&env, &claimable_key);
         env.events()
             .publish((TOPIC_VAULT, TOPIC_CLAIM), (user, claimable));
         Ok(claimable)
@@ -221,9 +223,9 @@ impl VaultContract {
         if amount < 0 {
             return Err(VaultError::InvalidAmount);
         }
-        env.storage()
-            .persistent()
-            .set(&DataKey::ClaimableReward(user), &amount);
+        let claimable_key = DataKey::ClaimableReward(user);
+        env.storage().persistent().set(&claimable_key, &amount);
+        Self::extend_persistent_ttl(&env, &claimable_key);
         Ok(())
     }
 
@@ -254,7 +256,11 @@ impl VaultContract {
 
     /// Returns whether the vault has been initialized.
     pub fn is_initialized(env: Env) -> bool {
-        env.storage().instance().has(&DataKey::Initialized)
+        let initialized = env.storage().instance().has(&DataKey::Initialized);
+        if initialized {
+            Self::extend_instance_ttl(&env);
+        }
+        initialized
     }
 
     fn require_admin_auth(env: &Env) -> Result<Address, VaultError> {
@@ -373,18 +379,37 @@ impl VaultContract {
         Ok(Self::claimable_reward(&env, &user))
     }
 
+    fn extend_instance_ttl(env: &Env) {
+        let max_ttl = env.storage().max_ttl();
+        let threshold = max_ttl / 2;
+        env.storage().instance().extend_ttl(threshold, max_ttl);
+    }
+
+    fn extend_persistent_ttl(env: &Env, key: &DataKey) {
+        let max_ttl = env.storage().max_ttl();
+        let threshold = max_ttl / 2;
+        env.storage()
+            .persistent()
+            .extend_ttl(key, threshold, max_ttl);
+    }
+
     fn require_initialized(env: &Env) -> Result<(), VaultError> {
         if !env.storage().instance().has(&DataKey::Initialized) {
             return Err(VaultError::NotInitialized);
         }
+        Self::extend_instance_ttl(env);
         Ok(())
     }
 
     fn balance(env: &Env, user: &Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Balance(user.clone()))
-            .unwrap_or(0)
+        let key = DataKey::Balance(user.clone());
+        match env.storage().persistent().get(&key) {
+            Some(amount) => {
+                Self::extend_persistent_ttl(env, &key);
+                amount
+            }
+            None => 0,
+        }
     }
 
     fn total(env: &Env) -> i128 {
@@ -402,10 +427,14 @@ impl VaultContract {
     }
 
     fn claimable_reward(env: &Env, user: &Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::ClaimableReward(user.clone()))
-            .unwrap_or(0)
+        let key = DataKey::ClaimableReward(user.clone());
+        match env.storage().persistent().get(&key) {
+            Some(amount) => {
+                Self::extend_persistent_ttl(env, &key);
+                amount
+            }
+            None => 0,
+        }
     }
 }
 
