@@ -9,6 +9,13 @@ const SUPPORTED_NETWORKS: [&str; 4] = ["local", "testnet", "mainnet", "futurenet
 /// Supported deployment environments.
 const SUPPORTED_ENVIRONMENTS: [&str; 3] = ["development", "staging", "production"];
 
+/// Environment variable overriding [`NodeConfig::network_name`].
+pub const ENV_NETWORK_NAME: &str = "AXIONVERA_NETWORK_NAME";
+/// Environment variable overriding [`NodeConfig::rpc_url`].
+pub const ENV_RPC_URL: &str = "AXIONVERA_RPC_URL";
+/// Environment variable overriding [`NodeConfig::environment`].
+pub const ENV_ENVIRONMENT: &str = "AXIONVERA_ENVIRONMENT";
+
 /// Errors returned when validating a [`NodeConfig`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ConfigError {
@@ -94,6 +101,15 @@ pub fn load_config(path: impl AsRef<Path>) -> Result<NodeConfig, LoadError> {
     Ok(config)
 }
 
+/// Loads a [`NodeConfig`] from environment variables, falling back to
+/// [`NodeConfig::default`] for any unset variable, then validates it.
+///
+/// Uses `AXIONVERA_NETWORK_NAME`, `AXIONVERA_RPC_URL`, and
+/// `AXIONVERA_ENVIRONMENT`.
+pub fn load_config_from_env() -> Result<NodeConfig, ConfigError> {
+    NodeConfig::from_env()
+}
+
 /// Lightweight configuration for the network node.
 ///
 /// Field names follow the SDK config direction (`network`, `rpcUrl`) using
@@ -127,6 +143,33 @@ impl NodeConfig {
         validate_environment(&self.environment)?;
         Ok(())
     }
+
+    /// Loads a [`NodeConfig`] from process environment variables, falling back
+    /// to [`NodeConfig::default`] for any unset variable, and validates it.
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_env_with(|key| std::env::var(key).ok())
+    }
+
+    /// Loads a [`NodeConfig`] using a custom environment lookup function,
+    /// falling back to [`NodeConfig::default`] for any missing variable, and
+    /// validates it.
+    pub fn from_env_with<F>(lookup: F) -> Result<Self, ConfigError>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let mut config = Self::default();
+        if let Some(network_name) = lookup(ENV_NETWORK_NAME) {
+            config.network_name = network_name;
+        }
+        if let Some(rpc_url) = lookup(ENV_RPC_URL) {
+            config.rpc_url = rpc_url;
+        }
+        if let Some(environment) = lookup(ENV_ENVIRONMENT) {
+            config.environment = environment;
+        }
+        config.validate()?;
+        Ok(config)
+    }
 }
 
 fn validate_network_name(network_name: &str) -> Result<(), ConfigError> {
@@ -151,22 +194,23 @@ fn validate_environment(environment: &str) -> Result<(), ConfigError> {
     Ok(())
 }
 
-/// Validates the shape of an RPC URL and, when a port is explicitly present,
-/// that the port is a valid TCP port number (`1..=65535`).
+/// Validates the shape of an RPC URL (`http`/`https` without whitespace) and,
+/// when a port is explicitly present, that the port is a valid TCP port number
+/// (`1..=65535`).
 fn validate_rpc_url(rpc_url: &str) -> Result<(), ConfigError> {
     if rpc_url.trim().is_empty() {
         return Err(ConfigError::EmptyRpcUrl);
     }
 
-    // `scheme://` must be present and the scheme must look like a scheme.
+    if rpc_url.chars().any(char::is_whitespace) {
+        return Err(ConfigError::InvalidRpcUrl(rpc_url.to_string()));
+    }
+
+    // `scheme://` must be present and must be `http` or `https`.
     let (scheme, rest) = rpc_url
         .split_once("://")
         .ok_or_else(|| ConfigError::InvalidRpcUrl(rpc_url.to_string()))?;
-    if scheme.is_empty()
-        || !scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-    {
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")) {
         return Err(ConfigError::InvalidRpcUrl(rpc_url.to_string()));
     }
 
@@ -429,6 +473,48 @@ mod tests {
             Err(ConfigError::InvalidRpcUrl(
                 "http://localhost:8000:9000/rpc".to_string()
             ))
+        );
+    }
+
+    #[test]
+    fn rejects_non_http_or_https_rpc_schemes() {
+        for invalid in [
+            "ftp://soroban-rpc.example.com",
+            "ws://localhost:8000/soroban/rpc",
+            "file:///tmp/rpc",
+        ] {
+            assert_eq!(
+                config("local", invalid, "development").validate(),
+                Err(ConfigError::InvalidRpcUrl(invalid.to_string())),
+                "expected {invalid} to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_whitespace_in_rpc_url() {
+        for invalid in [
+            " http://localhost:8000/soroban/rpc",
+            "http://localhost:8000/soroban/rpc ",
+            "http://localhost:8000/soroban rpc",
+        ] {
+            assert_eq!(
+                config("local", invalid, "development").validate(),
+                Err(ConfigError::InvalidRpcUrl(invalid.to_string())),
+                "expected whitespace URL {invalid:?} to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_case_insensitive_http_and_https_schemes() {
+        assert_eq!(
+            config("local", "HTTP://localhost:8000/soroban/rpc", "development").validate(),
+            Ok(())
+        );
+        assert_eq!(
+            config("testnet", "HTTPS://soroban-testnet.stellar.org", "staging").validate(),
+            Ok(())
         );
     }
 
@@ -794,5 +880,82 @@ mod tests {
                 );
             }
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // from_env_with tests
+    // -------------------------------------------------------------------------
+
+    #[test]
+    fn from_env_with_returns_default_when_no_variables_are_set() {
+        let loaded = NodeConfig::from_env_with(|_| None).expect("default config from env");
+        assert_eq!(loaded, NodeConfig::default());
+    }
+
+    #[test]
+    fn from_env_with_overrides_selected_and_all_variables() {
+        let partial = NodeConfig::from_env_with(|key| match key {
+            ENV_NETWORK_NAME => Some("testnet".to_string()),
+            _ => None,
+        })
+        .expect("partial env override");
+        assert_eq!(
+            partial,
+            config("testnet", &NodeConfig::default().rpc_url, "development")
+        );
+
+        let full = NodeConfig::from_env_with(|key| match key {
+            ENV_NETWORK_NAME => Some("mainnet".to_string()),
+            ENV_RPC_URL => Some("https://soroban-mainnet.example.com".to_string()),
+            ENV_ENVIRONMENT => Some("production".to_string()),
+            _ => None,
+        })
+        .expect("full env override");
+        assert_eq!(
+            full,
+            config(
+                "mainnet",
+                "https://soroban-mainnet.example.com",
+                "production"
+            )
+        );
+    }
+
+    #[test]
+    fn from_env_with_validates_committed_env_example_values() {
+        let values = load_env_example();
+        let loaded = NodeConfig::from_env_with(|key| values.get(key).cloned())
+            .expect("validate .env.example via from_env_with");
+        assert_eq!(loaded, config("testnet", PUBLIC_TESTNET_RPC_URL, "staging"));
+    }
+
+    #[test]
+    fn from_env_with_returns_exact_config_error_on_invalid_values() {
+        let err = NodeConfig::from_env_with(|key| match key {
+            ENV_NETWORK_NAME => Some("devnet".to_string()),
+            _ => None,
+        })
+        .unwrap_err();
+        assert_eq!(
+            err,
+            ConfigError::UnsupportedNetworkName("devnet".to_string())
+        );
+
+        let err = NodeConfig::from_env_with(|key| match key {
+            ENV_RPC_URL => Some("ws://localhost:8000".to_string()),
+            _ => None,
+        })
+        .unwrap_err();
+        assert_eq!(
+            err,
+            ConfigError::InvalidRpcUrl("ws://localhost:8000".to_string())
+        );
+
+        let err = NodeConfig::from_env_with(|key| match key {
+            ENV_ENVIRONMENT => Some("prod".to_string()),
+            _ => None,
+        })
+        .unwrap_err();
+        assert_eq!(err, ConfigError::UnsupportedEnvironment("prod".to_string()));
     }
 }
