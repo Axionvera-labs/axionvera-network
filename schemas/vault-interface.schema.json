@@ -71,8 +71,8 @@
     "methods": {
       "type": "array",
       "items": { "$ref": "#/$defs/method" },
-      "minItems": 14,
-      "maxItems": 14,
+      "minItems": 15,
+      "maxItems": 15,
       "allOf": [
         { "contains": { "properties": { "name": { "const": "initialize" } }, "required": ["name"] } },
         { "contains": { "properties": { "name": { "const": "deposit" } }, "required": ["name"] } },
@@ -87,7 +87,8 @@
         { "contains": { "properties": { "name": { "const": "reward_token" } }, "required": ["name"] } },
         { "contains": { "properties": { "name": { "const": "total_deposits" } }, "required": ["name"] } },
         { "contains": { "properties": { "name": { "const": "user_balance" } }, "required": ["name"] } },
-        { "contains": { "properties": { "name": { "const": "pending_rewards" } }, "required": ["name"] } }
+        { "contains": { "properties": { "name": { "const": "pending_rewards" } }, "required": ["name"] } },
+        { "contains": { "properties": { "name": { "const": "claimable_rewards" } }, "required": ["name"] } }
       ]
     },
     "events": {
@@ -138,7 +139,8 @@
         "reward_token",
         "total_deposits",
         "user_balance",
-        "pending_rewards"
+        "pending_rewards",
+        "claimable_rewards"
       ]
     },
     "event_name": {
@@ -233,7 +235,12 @@
           "if": { "properties": { "required": { "const": true } }, "required": ["required"] },
           "then": {
             "properties": {
-              "address_argument": { "type": "string" },
+              "address_argument": {
+                "oneOf": [
+                  { "type": "string", "minLength": 1 },
+                  { "type": "null" }
+                ]
+              },
               "mechanism": { "const": "Address.require_auth" }
             }
           },

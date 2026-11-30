@@ -98,9 +98,10 @@ It is not a desired future policy.
 - `withdraw` requires authorization from `to`.
 - `claim_rewards` requires authorization from `user`.
 - Queries require no authorization.
-- `set_claimable_reward` and `set_reward_balance` currently require no
-  authorization. They are marked `internal` for SDK visibility, but they remain
-  publicly invocable contract methods in v0.1.
+- `set_claimable_reward` and `set_reward_balance` require authorization from
+  the stored vault `admin` and reject negative amounts (`< 0`) with
+  `VaultError::InvalidAmount`. They are marked `internal` for SDK visibility,
+  and remain callable administrative methods on the deployed contract.
 
 Missing authorization rejects at the Soroban host level rather than returning
 a `VaultError` variant.
@@ -120,18 +121,15 @@ All public methods except `is_initialized` return a Rust
 ```
 
 `is_initialized` directly returns a `bool` and uses `kind: "value"`.
-`InvalidRewardState` remains in the error table because it is part of the
-current `VaultError` type, but its empty `returned_by` list explicitly records
-that no current public method returns it.
+`InvalidRewardState` is returned by `claim_rewards` only if stored claimable
+reward state is ever negative.
 
 ## Event behavior
 
 The methods `initialize`, `deposit`, and `withdraw` emit their listed event
 after a successful state update. `claim_rewards` emits `("vault", "claim")`
-when the stored claimable amount is nonzero. Because the internal setter does
-not validate signs, this describes the exact current `claimable != 0` check. A
-successful zero-value claim returns `0` without emitting. Failed invocations emit no vault
-event.
+when the stored claimable amount is positive (`> 0`). A successful zero-value
+claim returns `0` without emitting. Failed invocations emit no vault event.
 
 The `sdk_event_type` field preserves the current SDK naming bridge:
 `init` maps to `initialized`, and `claim` maps to `claim_rewards`. Indexers

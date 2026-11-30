@@ -49,15 +49,16 @@
         "reward_token",
         "total_deposits",
         "user_balance",
-        "pending_rewards"
+        "pending_rewards",
+        "claimable_rewards"
       ],
       "description": "A method that requires initialized state was called before initialize succeeded."
     },
     {
       "name": "InvalidAmount",
       "code": 3,
-      "returned_by": ["deposit", "withdraw"],
-      "description": "The amount is not positive or checked accounting arithmetic failed."
+      "returned_by": ["deposit", "withdraw", "set_claimable_reward", "set_reward_balance"],
+      "description": "The amount is invalid (not positive for deposit/withdraw, negative for admin reward setters, or checked accounting arithmetic failed)."
     },
     {
       "name": "InsufficientBalance",
@@ -68,8 +69,8 @@
     {
       "name": "InvalidRewardState",
       "code": 5,
-      "returned_by": [],
-      "description": "This error is defined by the current contract but is not returned by any current public method."
+      "returned_by": ["claim_rewards"],
+      "description": "Stored claimable reward state was negative."
     }
   ],
   "methods": [
@@ -239,20 +240,20 @@
           "name": "amount",
           "position": 1,
           "type": "i128",
-          "description": "Value written to claimable reward storage without amount validation."
+          "description": "Non-negative value (>= 0) written to claimable reward storage; 0 clears the entry."
         }
       ],
       "returns": {
         "kind": "result",
         "ok": "void",
         "error": "VaultError",
-        "description": "Returns success with no value or NotInitialized."
+        "description": "Returns success with no value, NotInitialized, or InvalidAmount if amount < 0."
       },
       "authorization": {
-        "required": false,
+        "required": true,
         "address_argument": null,
-        "mechanism": "none",
-        "description": "The current implementation performs no authorization check."
+        "mechanism": "Address.require_auth",
+        "description": "The stored vault admin must authorize the invocation."
       },
       "initialization": "required",
       "mutability": "write",
@@ -261,7 +262,7 @@
       "emits": [],
       "notes": [
         "This callable contract method is not intended as a wallet-facing SDK operation.",
-        "No require_auth call or amount validation is implemented."
+        "Requires authorization from the stored vault admin and rejects negative amounts with InvalidAmount."
       ]
     },
     {
@@ -271,20 +272,20 @@
           "name": "amount",
           "position": 0,
           "type": "i128",
-          "description": "Value written to the vault-wide reward balance without amount validation."
+          "description": "Non-negative value (>= 0) written to the vault-wide reward balance."
         }
       ],
       "returns": {
         "kind": "result",
         "ok": "void",
         "error": "VaultError",
-        "description": "Returns success with no value or NotInitialized."
+        "description": "Returns success with no value, NotInitialized, or InvalidAmount if amount < 0."
       },
       "authorization": {
-        "required": false,
+        "required": true,
         "address_argument": null,
-        "mechanism": "none",
-        "description": "The current implementation performs no authorization check."
+        "mechanism": "Address.require_auth",
+        "description": "The stored vault admin must authorize the invocation."
       },
       "initialization": "required",
       "mutability": "write",
@@ -293,7 +294,7 @@
       "emits": [],
       "notes": [
         "This callable contract method is not intended as a wallet-facing SDK operation.",
-        "No require_auth call or amount validation is implemented."
+        "Requires authorization from the stored vault admin and rejects negative amounts with InvalidAmount."
       ]
     },
     {
@@ -488,6 +489,38 @@
         "Returns zero for non-positive inputs or multiplication overflow.",
         "This is not the per-user amount consumed by claim_rewards."
       ]
+    },
+    {
+      "name": "claimable_rewards",
+      "arguments": [
+        {
+          "name": "user",
+          "position": 0,
+          "type": "Address",
+          "description": "Address whose stored claimable reward is requested."
+        }
+      ],
+      "returns": {
+        "kind": "result",
+        "ok": "i128",
+        "error": "VaultError",
+        "description": "Returns the user's stored claimable reward amount, defaulting to zero when no entry exists."
+      },
+      "authorization": {
+        "required": false,
+        "address_argument": null,
+        "mechanism": "none",
+        "description": "This query requires no authorization."
+      },
+      "initialization": "required",
+      "mutability": "read",
+      "stability": "stable",
+      "sdk_visibility": "query",
+      "emits": [],
+      "notes": [
+        "Reflects the per-user stored amount consumed and reset by claim_rewards.",
+        "Distinct from the proportional pending_rewards view."
+      ]
     }
   ],
   "events": [
@@ -614,7 +647,7 @@
     "Deposit and withdrawal change internal accounting but do not transfer deposit tokens.",
     "Claiming changes internal accounting but does not transfer reward tokens.",
     "No share token, exchange rate, lock period, get_info, get_balance, or get_pending_rewards method is implemented.",
-    "set_claimable_reward and set_reward_balance are publicly invocable in the current contract and currently have no authorization check.",
+    "set_claimable_reward and set_reward_balance are internal administrative methods that require authorization from the stored vault admin.",
     "pending_rewards is a proportional view and is not the claimable amount consumed by claim_rewards."
   ]
 }

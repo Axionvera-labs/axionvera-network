@@ -67,6 +67,8 @@ and an accompanying SDK issue:
   return.
 - `pending_rewards` — name, argument (`user: Address`),
   `Result<i128, VaultError>` return.
+- `claimable_rewards` — name, argument (`user: Address`),
+  `Result<i128, VaultError>` return.
 - `VaultError` variant names and their `u32` discriminant values (1–5).
 - Event topic pair `("vault", <action>)` as two `symbol_short` topics.
 
@@ -77,8 +79,9 @@ and an accompanying SDK issue:
   consolidated, renamed, or given a composite query method.
 - `owner` — an alias for `admin`. Provisional; one of the two names will be
   removed.
-- `set_claimable_reward` and `set_reward_balance` — currently unprotected
-  (no `require_auth`). Access control will be added before v1.0.
+- `set_claimable_reward` and `set_reward_balance` — internal administrative
+  methods that require authorization from the stored vault `admin` and reject
+  negative amounts (`< 0`) with `VaultError::InvalidAmount`.
 - SDK helper names (`getInfo`, `getBalance`, `getPendingRewards`) — the current
   symbol gaps documented in this file are known issues that will be resolved by
   SDK issues before v1.0.
@@ -105,7 +108,7 @@ stable behaviour — those gaps are bugs that will be fixed.
 | Host env | Every function receives `env: Env` first. | SDK invocations omit it. |
 | Amounts | `i128` integer in the token's smallest units. Must be `> 0` on `deposit` / `withdraw`. Overflowing checked arithmetic returns `VaultError::InvalidAmount`. | `AmountInput` (`bigint \| number \| string`) is passed through `normalizeAmount()`, which converts to `bigint` and rejects `<= 0`. Write helpers then send `normalizeAmount(amount).toString()`. The invoker must encode that decimal string as Soroban `i128`, not as a float or scaled decimal. |
 | Addresses | Soroban `Address`. | Stellar account / contract IDs as `string`. |
-| Auth | Write methods below call `require_auth` on the acting address, except `set_claimable_reward` and `set_reward_balance`. Queries do not. | The connected wallet must sign for `from` / `to` / `user`. |
+| Auth | Write methods below call `require_auth` on the acting address (or on the stored vault `admin` for `set_claimable_reward` and `set_reward_balance`). Queries do not. | The connected wallet must sign for `from` / `to` / `user`. |
 | Initialization | All writes and all queries except `is_initialized` return `VaultError::NotInitialized` until `initialize` succeeds. | Reads/writes against an uninitialized contract must surface that error. |
 | Results | Public methods return `Result<T, VaultError>` unless noted (`is_initialized` returns `bool`). | SDK write helpers currently return `VaultTransaction` (`hash` / `status`) and do **not** decode the contract `i128` return. Read helpers currently return SDK view types (`VaultInfo`, `VaultBalance`, `VaultReward`) rather than raw `i128`. |
 
@@ -118,9 +121,9 @@ not transfer `deposit_token` or `reward_token`.
 | --- | --- | --- |
 | `AlreadyInitialized` | 1 | `initialize` is called after the vault is already initialized |
 | `NotInitialized` | 2 | A gated method is called before `initialize` |
-| `InvalidAmount` | 3 | Amount is `<= 0`, or checked arithmetic overflows |
+| `InvalidAmount` | 3 | Amount is `<= 0` on `deposit`/`withdraw`, `< 0` on `set_claimable_reward`/`set_reward_balance`, or checked arithmetic overflows |
 | `InsufficientBalance` | 4 | Withdraw amount is greater than the user's stored balance |
-| `InvalidRewardState` | 5 | Defined on the contract; not returned by the functions in this document |
+| `InvalidRewardState` | 5 | Stored claimable reward state is negative during `claim_rewards` |
 
 ---
 
@@ -196,8 +199,8 @@ deposits, user balance, or the reward pool is not positive, or when checked
 arithmetic overflows.
 
 This value is **not** the amount `claim_rewards` will pay. Claim payouts come
-from per-user `ClaimableReward` storage, which has no dedicated public getter.
-See [Write methods](#sdk-write-methods).
+from per-user `ClaimableReward` storage, which can be read via
+`claimable_rewards(user)`. See [Write methods](#sdk-write-methods).
 
 **SDK mapping**
 
@@ -428,8 +431,9 @@ These are on the contract today and are not wrapped by `VaultContract`:
 | `reward_token` | _(none)_ | `Address` | | Provisional |
 | `total_deposits` | _(none)_ | `i128` | Needed by `getInfo()` | Provisional |
 | `owner` | _(none)_ | `Address` | Alias for `admin`; one will be removed | Provisional |
-| `set_claimable_reward` | `user`, `amount` | `()` | Writes `ClaimableReward`. **No `require_auth`**. Not a wallet-facing SDK method. | Internal |
-| `set_reward_balance` | `amount` | `()` | Writes vault-wide `RewardBalance`. **No `require_auth`**. Not a wallet-facing SDK method. | Internal |
+| `claimable_rewards` | `user` | `i128` | Reads stored per-user `ClaimableReward` | Stable |
+| `set_claimable_reward` | `user`, `amount` | `()` | Writes `ClaimableReward` (`>= 0`). Requires stored `admin` `require_auth`. Not a wallet-facing SDK method. | Internal |
+| `set_reward_balance` | `amount` | `()` | Writes vault-wide `RewardBalance` (`>= 0`). Requires stored `admin` `require_auth`. Not a wallet-facing SDK method. | Internal |
 
 ---
 
@@ -458,8 +462,9 @@ These are on the contract today and are not wrapped by `VaultContract`:
 8. **No initialize helper** on `VaultContract`.
 9. **No token transfers, shares, exchange rate, or lock period** on this
    contract. SDK helpers or types that assume those must not be mapped here.
-10. **`set_claimable_reward` / `set_reward_balance` are unprotected** (no
-    `require_auth`). They are not part of the wallet SDK surface.
+10. **`set_claimable_reward` / `set_reward_balance` are admin-only** (require
+    stored `admin` `require_auth` and `amount >= 0`). They are not part of the
+    wallet SDK surface.
 
 Functions that appear in older SDK wrappers but are **not** part of this
 Network interface: `preview_deposit`, `preview_withdraw`, `get_shares`,

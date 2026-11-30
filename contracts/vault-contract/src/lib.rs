@@ -458,7 +458,7 @@ mod test {
     const VAULT_INTERFACE_SCHEMA: &str =
         include_str!("../../../schemas/vault-interface.schema.json");
     const VAULT_INTERFACE_V0_1: &str = include_str!("../../../schemas/vault-interface-v0.1.json");
-    const PUBLIC_METHOD_NAMES: [&str; 14] = [
+    const PUBLIC_METHOD_NAMES: [&str; 15] = [
         "initialize",
         "deposit",
         "withdraw",
@@ -473,6 +473,7 @@ mod test {
         "total_deposits",
         "user_balance",
         "pending_rewards",
+        "claimable_rewards",
     ];
 
     // -------------------------------------------------------------------------
@@ -592,6 +593,7 @@ mod test {
             decode_function_spec(VaultContract::spec_xdr_total_deposits()),
             decode_function_spec(VaultContract::spec_xdr_user_balance()),
             decode_function_spec(VaultContract::spec_xdr_pending_rewards()),
+            decode_function_spec(VaultContract::spec_xdr_claimable_rewards()),
         ]
     }
 
@@ -612,6 +614,7 @@ mod test {
         arguments: &'a [(&'a str, &'a str)],
         return_kind: &'a str,
         success_type: &'a str,
+        auth_required: bool,
         auth_argument: Option<&'a str>,
         initialization: &'a str,
         mutability: &'a str,
@@ -647,16 +650,23 @@ mod test {
         let authorization = &method["authorization"];
         assert_eq!(
             authorization["required"],
-            Value::Bool(expected.auth_argument.is_some())
+            Value::Bool(expected.auth_required)
+        );
+        assert_eq!(
+            authorization["mechanism"],
+            if expected.auth_required {
+                "Address.require_auth"
+            } else {
+                "none"
+            }
         );
         match expected.auth_argument {
             Some(argument) => {
+                assert!(expected.auth_required);
                 assert_eq!(authorization["address_argument"], argument);
-                assert_eq!(authorization["mechanism"], "Address.require_auth");
             }
             None => {
                 assert!(authorization["address_argument"].is_null());
-                assert_eq!(authorization["mechanism"], "none");
             }
         }
 
@@ -747,8 +757,8 @@ mod test {
         );
         assert_eq!(schema["properties"]["schema_version"]["const"], "1");
         assert_eq!(schema["properties"]["interface_version"]["const"], "0.1");
-        assert_eq!(schema["properties"]["methods"]["minItems"], 14);
-        assert_eq!(schema["properties"]["methods"]["maxItems"], 14);
+        assert_eq!(schema["properties"]["methods"]["minItems"], 15);
+        assert_eq!(schema["properties"]["methods"]["maxItems"], 15);
         assert_string_array(
             &schema["$defs"]["method_name"]["enum"],
             &PUBLIC_METHOD_NAMES,
@@ -823,6 +833,7 @@ mod test {
                 ],
                 return_kind: "result",
                 success_type: "void",
+                auth_required: true,
                 auth_argument: Some("admin"),
                 initialization: "must_be_uninitialized",
                 mutability: "write",
@@ -835,6 +846,7 @@ mod test {
                 arguments: &[("from", "Address"), ("amount", "i128")],
                 return_kind: "result",
                 success_type: "i128",
+                auth_required: true,
                 auth_argument: Some("from"),
                 initialization: "required",
                 mutability: "write",
@@ -847,6 +859,7 @@ mod test {
                 arguments: &[("to", "Address"), ("amount", "i128")],
                 return_kind: "result",
                 success_type: "i128",
+                auth_required: true,
                 auth_argument: Some("to"),
                 initialization: "required",
                 mutability: "write",
@@ -859,6 +872,7 @@ mod test {
                 arguments: &[("user", "Address")],
                 return_kind: "result",
                 success_type: "i128",
+                auth_required: true,
                 auth_argument: Some("user"),
                 initialization: "required",
                 mutability: "write",
@@ -871,6 +885,7 @@ mod test {
                 arguments: &[("user", "Address"), ("amount", "i128")],
                 return_kind: "result",
                 success_type: "void",
+                auth_required: true,
                 auth_argument: None,
                 initialization: "required",
                 mutability: "write",
@@ -883,6 +898,7 @@ mod test {
                 arguments: &[("amount", "i128")],
                 return_kind: "result",
                 success_type: "void",
+                auth_required: true,
                 auth_argument: None,
                 initialization: "required",
                 mutability: "write",
@@ -895,6 +911,7 @@ mod test {
                 arguments: &[],
                 return_kind: "value",
                 success_type: "bool",
+                auth_required: false,
                 auth_argument: None,
                 initialization: "not_required",
                 mutability: "read",
@@ -907,6 +924,7 @@ mod test {
                 arguments: &[],
                 return_kind: "result",
                 success_type: "Address",
+                auth_required: false,
                 auth_argument: None,
                 initialization: "required",
                 mutability: "read",
@@ -919,6 +937,7 @@ mod test {
                 arguments: &[],
                 return_kind: "result",
                 success_type: "Address",
+                auth_required: false,
                 auth_argument: None,
                 initialization: "required",
                 mutability: "read",
@@ -931,6 +950,7 @@ mod test {
                 arguments: &[],
                 return_kind: "result",
                 success_type: "Address",
+                auth_required: false,
                 auth_argument: None,
                 initialization: "required",
                 mutability: "read",
@@ -943,6 +963,7 @@ mod test {
                 arguments: &[],
                 return_kind: "result",
                 success_type: "Address",
+                auth_required: false,
                 auth_argument: None,
                 initialization: "required",
                 mutability: "read",
@@ -955,6 +976,7 @@ mod test {
                 arguments: &[],
                 return_kind: "result",
                 success_type: "i128",
+                auth_required: false,
                 auth_argument: None,
                 initialization: "required",
                 mutability: "read",
@@ -967,6 +989,7 @@ mod test {
                 arguments: &[("user", "Address")],
                 return_kind: "result",
                 success_type: "i128",
+                auth_required: false,
                 auth_argument: None,
                 initialization: "required",
                 mutability: "read",
@@ -979,6 +1002,20 @@ mod test {
                 arguments: &[("user", "Address")],
                 return_kind: "result",
                 success_type: "i128",
+                auth_required: false,
+                auth_argument: None,
+                initialization: "required",
+                mutability: "read",
+                stability: "stable",
+                sdk_visibility: "query",
+                emits: &[],
+            },
+            ExpectedMethod {
+                name: "claimable_rewards",
+                arguments: &[("user", "Address")],
+                return_kind: "result",
+                success_type: "i128",
+                auth_required: false,
                 auth_argument: None,
                 initialization: "required",
                 mutability: "read",
@@ -1022,11 +1059,21 @@ mod test {
                     "total_deposits",
                     "user_balance",
                     "pending_rewards",
+                    "claimable_rewards",
                 ][..],
             ),
-            ("InvalidAmount", 3, &["deposit", "withdraw"][..]),
+            (
+                "InvalidAmount",
+                3,
+                &[
+                    "deposit",
+                    "withdraw",
+                    "set_claimable_reward",
+                    "set_reward_balance",
+                ][..],
+            ),
             ("InsufficientBalance", 4, &["withdraw"][..]),
-            ("InvalidRewardState", 5, &[][..]),
+            ("InvalidRewardState", 5, &["claim_rewards"][..]),
         ];
 
         let errors = interface["errors"]
