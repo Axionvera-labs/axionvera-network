@@ -55,6 +55,10 @@ check_file "schemas/mock-vault-deployment.schema.json" "Mock Vault Deployment Sc
 check_file "schemas/vault-event.schema.json" "Vault Event Schema"
 check_file "schemas/sdk-handoff.schema.json" "SDK Handoff Schema"
 check_file "schemas/contract-id-registry.schema.json" "Contract ID Registry Schema"
+check_file "schemas/vault-interface.schema.json" "Vault Interface Schema"
+check_file "schemas/vault-interface-v0.1.json" "Vault Interface v0.1 Document"
+check_file "schemas/campaign-interface.schema.json" "Campaign Interface Schema"
+check_file "schemas/campaign-interface-v0.1.json" "Campaign Interface v0.1 Document"
 
 echo ""
 echo "--- Required Examples ---"
@@ -64,6 +68,7 @@ check_file "examples/vault-deployment" "Vault Deployment Examples"
 check_file "examples/vault-events" "Vault Event Examples"
 check_file "examples/sdk-handoff.json" "SDK Handoff Example"
 check_file "examples/contract-id-registry.json" "Contract ID Registry Example"
+check_file "examples/campaign-deployment-testnet.json" "Campaign Testnet Deployment Example"
 
 echo ""
 echo "--- Required Scripts ---"

@@ -19,6 +19,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32v1-none
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
@@ -34,3 +35,34 @@ jobs:
 
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run clippy on Vault contract (wasm32v1-none)
+        run: cargo clippy -p axionvera-vault-contract --target wasm32v1-none --release -- -D warnings
+
+      - name: Run clippy on Campaign contract (wasm32v1-none)
+        run: cargo clippy -p axionvera-campaign-contract --target wasm32v1-none --release -- -D warnings
+
+      - name: Run release readiness check
+        run: python3 tests/test-release-readiness.py
+
+  tooling-validation:
+    name: Schema, deployment, and script tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Python validation test suite
+        run: |
+          for f in scripts/test-*.py; do
+            echo "Running $f"
+            if [ "$f" = "scripts/test-build-metadata.py" ]; then
+              python3 "$f" examples/build-metadata.json
+            else
+              python3 "$f"
+            fi
+          done
+
+      - name: Validate committed campaign testnet deployment artifact
+        run: python3 scripts/validate-deployment-artifact.py examples/campaign-deployment-testnet.json

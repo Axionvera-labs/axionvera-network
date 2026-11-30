@@ -5,22 +5,28 @@ echo "Running Axionvera Network pre-commit checks..."
 
 export CARGO_TARGET_DIR=/tmp/axionvera-network-target
 
-echo "1/6 Checking Rust formatting..."
+echo "1/8 Checking Rust formatting..."
 cargo fmt --all -- --check
 
-echo "2/6 Checking Soroban contract as WASM..."
+echo "2/8 Checking Vault contract as WASM..."
 cargo check -p axionvera-vault-contract --target wasm32v1-none
 
-echo "3/6 Running Clippy on Soroban contract as WASM..."
+echo "3/8 Running Clippy on Vault contract as WASM..."
 cargo clippy -p axionvera-vault-contract --target wasm32v1-none -- -D warnings
 
-echo "4/6 Checking native Rust crates..."
-cargo check --workspace --exclude axionvera-vault-contract --all-targets
+echo "4/8 Checking Campaign contract as WASM..."
+cargo check -p axionvera-campaign-contract --target wasm32v1-none
 
-echo "5/6 Running native Rust tests..."
-cargo test --workspace --exclude axionvera-vault-contract --all-targets
+echo "5/8 Running Clippy on Campaign contract as WASM..."
+cargo clippy -p axionvera-campaign-contract --target wasm32v1-none -- -D warnings
 
-echo "6/6 Running Clippy on native Rust crates..."
-cargo clippy --workspace --exclude axionvera-vault-contract --all-targets -- -D warnings
+echo "6/8 Checking workspace crates..."
+cargo check --workspace --all-targets
+
+echo "7/8 Running workspace tests..."
+cargo test --workspace --all-targets
+
+echo "8/8 Running Clippy on workspace crates..."
+cargo clippy --workspace --all-targets -- -D warnings
 
 echo "Pre-commit checks passed."

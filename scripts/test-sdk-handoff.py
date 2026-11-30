@@ -20,12 +20,35 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
 
 def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
-        # Test base example validity
+        # Test base example validity (recorded real testnet deployment)
         valid = run(str(VALIDATE), str(EXAMPLE))
         assert valid.returncode == 0, f"Example failed validation: {valid.stderr or valid.stdout}"
-        assert "VALID: placeholder_for_maintainer_deployment" in valid.stdout
+        assert "VALID: ready_for_sdk_consumption" in valid.stdout
 
         original = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+
+        # Test valid placeholder artifact prior to maintainer deployment
+        placeholder_artifact = {
+            **original,
+            "status": "placeholder_for_maintainer_deployment",
+            "contract_id": "CONTRACT_ID_PLACEHOLDER",
+            "initialization": {
+                "admin": "ADDRESS_PLACEHOLDER",
+                "deposit_token": "ADDRESS_PLACEHOLDER",
+                "reward_token": "ADDRESS_PLACEHOLDER",
+            },
+            "maintainer_deployment_boundary": {
+                "no_secrets_included": True,
+                "real_deployment_performed": False,
+            },
+        }
+        placeholder_path = Path(directory) / "placeholder_deployment.json"
+        placeholder_path.write_text(json.dumps(placeholder_artifact), encoding="utf-8")
+        valid_placeholder = run(str(VALIDATE), str(placeholder_path))
+        assert valid_placeholder.returncode == 0, (
+            f"Placeholder artifact failed validation: {valid_placeholder.stderr or valid_placeholder.stdout}"
+        )
+        assert "VALID: placeholder_for_maintainer_deployment" in valid_placeholder.stdout
 
         # Test valid real maintainer deployment artifact
         real_deployment = {
@@ -73,6 +96,12 @@ def main() -> int:
             "ready status with placeholders": {
                 **original,
                 "status": "ready_for_sdk_consumption",
+                "contract_id": "CONTRACT_ID_PLACEHOLDER",
+                "initialization": {
+                    "admin": "ADDRESS_PLACEHOLDER",
+                    "deposit_token": "ADDRESS_PLACEHOLDER",
+                    "reward_token": "ADDRESS_PLACEHOLDER",
+                },
                 "maintainer_deployment_boundary": {
                     "no_secrets_included": True,
                     "real_deployment_performed": True,
